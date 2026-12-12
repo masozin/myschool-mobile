@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../konfigurasi.dart';
@@ -19,6 +20,10 @@ enum _KeadaanLokasi {
   izinDitolakSelamanya,
   galat,
 }
+
+/// Posisi GPS tidak berhasil didapat sesudah semua tahap dicoba.
+/// Bukan galat jaringan/server — pesannya harus soal lokasi.
+class _LokasiBelumDidapat implements Exception {}
 
 /// Layar Absen Guru (geofence): status hari ini, jarak saya ke
 /// sekolah yang diperbarui mengikuti posisi, dan tombol Absen
@@ -39,6 +44,10 @@ class _AbsenScreenState extends State<AbsenScreen>
 
   _KeadaanLokasi _keadaanLokasi = _KeadaanLokasi.memeriksa;
   Position? _posisi;
+
+  /// True bila _posisi berasal dari posisi terakhir yang diketahui
+  /// (tahap cadangan), bukan bacaan GPS segar.
+  bool _posisiDariTerakhir = false;
   bool _memperbaruiLokasi = false;
   StreamSubscription<Position>? _langgananPosisi;
 
@@ -156,21 +165,87 @@ class _AbsenScreenState extends State<AbsenScreen>
             locationSettings: _pengaturanLokasi,
           ).listen(
             (posisi) {
-              if (mounted) setState(() => _posisi = posisi);
+              if (mounted) {
+                setState(() {
+                  _posisi = posisi;
+                  _posisiDariTerakhir = false;
+                  _keadaanLokasi = _KeadaanLokasi.siap;
+                });
+              }
             },
-            onError: (_) async {
-              // Stream gagal (mis. GPS dimatikan di tengah jalan) —
-              // hentikan stream lama lalu periksa ulang keadaannya;
-              // jarak terakhir tetap tampil.
+            onError: (Object galat) async {
+              // Stream gagal (mis. GPS dimatikan di tengah jalan).
+              // Jangan memanggil _siapkanLokasi berulang tanpa henti;
+              // tetapkan keadaan dari jenis galatnya, jarak terakhir
+              // tetap tampil, tombol Coba Lagi yang mengulang.
               await _hentikanStream();
-              if (mounted) _siapkanLokasi();
+              if (!mounted) return;
+              if (galat is LocationServiceDisabledException ||
+                  !await Geolocator.isLocationServiceEnabled()) {
+                if (mounted) {
+                  setState(
+                    () => _keadaanLokasi = _KeadaanLokasi.layananMati,
+                  );
+                }
+              } else if (_posisi == null) {
+                setState(() => _keadaanLokasi = _KeadaanLokasi.galat);
+              }
             },
           );
       await _perbaruiPosisi();
+    } on LocationServiceDisabledException {
+      if (!mounted) return;
+      setState(() => _keadaanLokasi = _KeadaanLokasi.layananMati);
+    } on PermissionDeniedException {
+      if (!mounted) return;
+      setState(() => _keadaanLokasi = _KeadaanLokasi.izinDitolak);
     } catch (_) {
       if (!mounted) return;
       setState(() => _keadaanLokasi = _KeadaanLokasi.galat);
     }
+  }
+
+  /// Ambil posisi bertahap (kejadian 2026-12-13: di dalam ruangan
+  /// akurasi high gagal sampai batas waktu):
+  /// 1. akurasi high, 2. akurasi medium, 3. posisi terakhir yang
+  /// diketahui bila umurnya < 5 menit. Server tetap penentu
+  /// radius dari koordinat+akurasi+isMocked yang dikirim.
+  /// Melempar _LokasiBelumDidapat bila semua tahap gagal.
+  Future<({Position posisi, bool dariTerakhir})> _ambilPosisiBertahap({
+    required bool untukKirim,
+  }) async {
+    final tahap = <(LocationAccuracy, Duration)>[
+      (LocationAccuracy.high, Duration(seconds: untukKirim ? 12 : 10)),
+      (LocationAccuracy.medium, const Duration(seconds: 10)),
+    ];
+    for (final (akurasi, batas) in tahap) {
+      try {
+        final posisi = await Geolocator.getCurrentPosition(
+          locationSettings: LocationSettings(
+            accuracy: akurasi,
+            timeLimit: batas,
+          ),
+        );
+        return (posisi: posisi, dariTerakhir: false);
+      } on LocationServiceDisabledException {
+        rethrow;
+      } on PermissionDeniedException {
+        rethrow;
+      } catch (_) {
+        // Timeout / belum ada data lokasi — lanjut tahap berikutnya.
+      }
+    }
+    try {
+      final terakhir = await Geolocator.getLastKnownPosition();
+      if (terakhir != null &&
+          DateTime.now().difference(terakhir.timestamp) <
+              const Duration(minutes: 5)) {
+        return (posisi: terakhir, dariTerakhir: true);
+      }
+    } catch (_) {
+      // Posisi terakhir tidak tersedia di perangkat ini.
+    }
+    throw _LokasiBelumDidapat();
   }
 
   /// Ambil satu posisi segar sekarang (tombol perbarui / awal).
@@ -178,19 +253,28 @@ class _AbsenScreenState extends State<AbsenScreen>
     if (_memperbaruiLokasi || !mounted) return;
     setState(() => _memperbaruiLokasi = true);
     try {
-      final posisi = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      final hasil = await _ambilPosisiBertahap(untukKirim: false);
       if (!mounted) return;
       setState(() {
-        _posisi = posisi;
+        _posisi = hasil.posisi;
+        _posisiDariTerakhir = hasil.dariTerakhir;
         _keadaanLokasi = _KeadaanLokasi.siap;
       });
+    } on LocationServiceDisabledException {
+      if (mounted) {
+        setState(() => _keadaanLokasi = _KeadaanLokasi.layananMati);
+      }
+    } on PermissionDeniedException {
+      if (mounted) {
+        setState(() => _keadaanLokasi = _KeadaanLokasi.izinDitolak);
+      }
     } catch (_) {
-      // Biarkan jarak terakhir tampil; tombol perbarui bisa dicoba lagi.
+      // Semua tahap gagal. Bila belum pernah ada posisi, tampilkan
+      // keadaan galat + petunjuk + Coba Lagi (bukan "Mencari posisi
+      // GPS…" tanpa akhir); jarak lama tetap tampil bila ada.
+      if (mounted && _posisi == null) {
+        setState(() => _keadaanLokasi = _KeadaanLokasi.galat);
+      }
     } finally {
       if (mounted) setState(() => _memperbaruiLokasi = false);
     }
@@ -256,15 +340,15 @@ class _AbsenScreenState extends State<AbsenScreen>
       }
       setState(() => _keadaanLokasi = _KeadaanLokasi.siap);
 
-      // Posisi segar saat tombol ditekan — bukan posisi lama stream.
-      final posisi = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
+      // Posisi saat tombol ditekan, bertahap high → medium →
+      // posisi terakhir < 5 menit (server tetap penentu radius).
+      final hasil = await _ambilPosisiBertahap(untukKirim: true);
+      final posisi = hasil.posisi;
       if (!mounted) return;
-      setState(() => _posisi = posisi);
+      setState(() {
+        _posisi = posisi;
+        _posisiDariTerakhir = hasil.dariTerakhir;
+      });
 
       final data = await context.read<Sesi>().api.postJson(
         pulang ? '/absen/pulang' : '/absen/masuk',
@@ -293,15 +377,35 @@ class _AbsenScreenState extends State<AbsenScreen>
       // tombol mengikuti keadaan server terbaru.
       _tampilPesan(e.pesan);
       _muatStatus(diam: true);
-    } on TimeoutException {
+    } on _LokasiBelumDidapat {
+      // Galat posisi TIDAK PERNAH disebut galat server.
       if (!mounted) return;
+      if (_posisi == null) {
+        setState(() => _keadaanLokasi = _KeadaanLokasi.galat);
+      }
       _tampilPesan(
-        'Lokasi belum didapat. Pastikan GPS aktif dan Anda di '
-        'tempat terbuka, lalu coba lagi.',
+        'Lokasi belum didapat. Aktifkan GPS, pindah ke tempat '
+        'terbuka atau dekat jendela, tunggu beberapa detik, '
+        'lalu tekan Absen lagi.',
       );
+    } on LocationServiceDisabledException {
+      if (!mounted) return;
+      setState(() => _keadaanLokasi = _KeadaanLokasi.layananMati);
+      _tampilPesan('Layanan lokasi (GPS) mati. Aktifkan GPS lalu coba lagi.');
+    } on PermissionDeniedException {
+      if (!mounted) return;
+      setState(() => _keadaanLokasi = _KeadaanLokasi.izinDitolak);
+      _tampilPesan('Izin lokasi diperlukan untuk absen.');
+    } on TimeoutException {
+      // Timeout di sini dari HTTP (posisi sudah bertahap di atas).
+      if (!mounted) return;
+      _tampilPesan('Server tidak menjawab. Periksa koneksi lalu coba lagi.');
+    } on http.ClientException {
+      if (!mounted) return;
+      _tampilPesan('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
     } catch (_) {
       if (!mounted) return;
-      _tampilPesan('Tidak dapat terhubung ke server.');
+      _tampilPesan('Terjadi kesalahan. Coba lagi sebentar.');
     } finally {
       if (mounted) setState(() => _mengirim = false);
     }
@@ -649,9 +753,16 @@ class _AbsenScreenState extends State<AbsenScreen>
         return _pesanLokasi(
           tema,
           ikon: Icons.gps_off_outlined,
-          teks: 'Lokasi tidak dapat dibaca. Coba lagi sebentar.',
-          labelTombol: 'Coba Lagi',
-          onTombol: _siapkanLokasi,
+          teks:
+              'Lokasi belum didapat. Pastikan GPS aktif, pindah ke '
+              'tempat terbuka atau dekat jendela, tunggu beberapa '
+              'detik agar GPS mengunci posisi, lalu tekan Coba Lagi.',
+          labelTombol: _memperbaruiLokasi ? 'Mencari Posisi…' : 'Coba Lagi',
+          onTombol: () {
+            if (_memperbaruiLokasi) return;
+            setState(() => _keadaanLokasi = _KeadaanLokasi.memeriksa);
+            _siapkanLokasi();
+          },
         );
       case _KeadaanLokasi.siap:
         break;
@@ -702,6 +813,15 @@ class _AbsenScreenState extends State<AbsenScreen>
                       color: tema.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (_posisiDariTerakhir)
+                    Text(
+                      'Dari posisi terakhir '
+                      '${DateTime.now().difference(posisi.timestamp).inMinutes} '
+                      'menit lalu — ketuk perbarui untuk bacaan segar.',
+                      style: tema.textTheme.bodySmall?.copyWith(
+                        color: tema.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
             ),
