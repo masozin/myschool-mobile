@@ -499,7 +499,7 @@ class _AbsenScreenState extends State<AbsenScreen>
 
     final IconData ikon;
     final String judul;
-    final String keterangan;
+    String keterangan;
     if (status == null || !status.aktif) {
       ikon = Icons.event_busy_outlined;
       judul = 'Absensi belum diaktifkan';
