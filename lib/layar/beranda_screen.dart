@@ -5,6 +5,7 @@ import '../layanan/sesi.dart';
 import '../konfigurasi.dart';
 import '../model/info.dart';
 import '../model/jadwal.dart';
+import 'absen_screen.dart';
 import 'komponen.dart';
 
 /// Beranda modern: sapaan, kartu "saat ini" bergradasi, linimasa
@@ -162,6 +163,55 @@ class _BerandaScreenState extends State<BerandaScreen> {
                 memuat: _memuat,
                 galat: _galatJadwal,
                 onTap: () => widget.onBukaTab(1),
+              ),
+              const SizedBox(height: 14),
+
+              // ── Pintasan Absen Guru ───────────────────────
+              KartuModern(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AbsenScreen()),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.shade50,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.how_to_reg,
+                        size: 24,
+                        color: Colors.teal.shade700,
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Absen Guru',
+                            style: tema.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Absen masuk & pulang berdasarkan lokasi sekolah',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: tema.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      color: tema.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 22),
 
