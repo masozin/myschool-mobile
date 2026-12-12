@@ -73,7 +73,9 @@ class _AbsenScreenState extends State<AbsenScreen>
   /// agar tidak mengganggu bila sekolah belum mengaktifkannya.
   Future<void> _mulai() async {
     await _muatStatus();
-    if (mounted && _status?.aktif == true) await _siapkanLokasi();
+    if (mounted && _status?.aktif == true && _status?.libur == null) {
+      await _siapkanLokasi();
+    }
   }
 
   @override
@@ -88,7 +90,8 @@ class _AbsenScreenState extends State<AbsenScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         !_mengirim &&
-        _status?.aktif == true) {
+        _status?.aktif == true &&
+        _status?.libur == null) {
       _siapkanLokasi();
     }
   }
@@ -431,7 +434,9 @@ class _AbsenScreenState extends State<AbsenScreen>
           : RefreshIndicator(
               onRefresh: () async {
                 await _muatStatus();
-                if (_status?.aktif == true) await _siapkanLokasi();
+                if (_status?.aktif == true && _status?.libur == null) {
+                  await _siapkanLokasi();
+                }
               },
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
@@ -439,12 +444,18 @@ class _AbsenScreenState extends State<AbsenScreen>
                   _kartuStatus(tema),
                   const SizedBox(height: 14),
                   if (_status?.aktif == true) ...[
-                    _kartuLokasi(tema),
-                    const SizedBox(height: 18),
+                    if (_status?.libur == null) ...[
+                      _kartuLokasi(tema),
+                      const SizedBox(height: 18),
+                    ],
                     _tombolAbsen(tema),
                     const SizedBox(height: 12),
                     Text(
-                      'Absen hanya diterima bila Anda berada dalam '
+                      _status?.libur != null
+                          ? 'Hari ini hari libur, sehingga absen tidak '
+                              'dilakukan. Tombol aktif lagi pada hari '
+                              'kerja berikutnya.'
+                          : 'Absen hanya diterima bila Anda berada dalam '
                       'radius sekolah. Pemeriksaan akhir dilakukan '
                       'server — bila di luar radius, tombol tetap dapat '
                       'ditekan dan server akan menolak dengan keterangan '
@@ -496,6 +507,16 @@ class _AbsenScreenState extends State<AbsenScreen>
           'Sekolah belum mengatur titik lokasi dan radius absensi, '
           'atau absensi guru sedang dinonaktifkan. Hubungi operator '
           'sekolah bila seharusnya sudah aktif.';
+    } else if (status.libur != null) {
+      ikon = Icons.event_busy_outlined;
+      judul = 'Hari ini libur';
+      keterangan = status.libur!.pesan ??
+          'Hari ini hari libur (${status.libur!.nama ?? 'libur sekolah'}), '
+              'sehingga absen guru tidak dilakukan.';
+      if (hariIni?.sudahMasuk == true) {
+        keterangan +=
+            ' Catatan absen masuk pukul ${hariIni!.jamMasuk} tetap tersimpan.';
+      }
     } else if (hariIni?.sudahPulang == true) {
       ikon = Icons.task_alt;
       judul = 'Sudah absen pulang pukul ${hariIni!.jamPulang}';
@@ -900,8 +921,9 @@ class _AbsenScreenState extends State<AbsenScreen>
     // Di luar radius / lokasi belum siap tombol tetap aktif:
     // _kirim memeriksa ulang lokasi dan server yang menolak
     // dengan pesan jaraknya.
-    final bolehMasuk = !sudahMasuk && !_mengirim;
-    final bolehPulang = sudahMasuk && !sudahPulang && !_mengirim;
+    final libur = _status?.libur != null;
+    final bolehMasuk = !libur && !sudahMasuk && !_mengirim;
+    final bolehPulang = !libur && sudahMasuk && !sudahPulang && !_mengirim;
 
     Widget isiTombol(String label, IconData ikon, bool berputar) {
       if (berputar) {

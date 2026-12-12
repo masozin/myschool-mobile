@@ -5,7 +5,10 @@
 ///   {aktif, sekolah: {nama, lintang, bujur, radius_meter,
 ///    jam_masuk, jam_pulang} | null,
 ///    hari_ini: {tanggal, jam_masuk, jam_pulang, status,
-///    jarak_masuk_meter, jarak_pulang_meter} | null}
+///    jarak_masuk_meter, jarak_pulang_meter} | null,
+///    libur: {jenis, nama, pesan} | null, pesan}
+///   libur terisi pada hari libur Kalender Pendidikan /
+///   libur mingguan sekolah: tombol absen nonaktif.
 /// - POST /api/absen/masuk & /api/absen/pulang →
 ///   {message, hari_ini: {...}}
 ///
@@ -101,9 +104,29 @@ class AbsenHariIni {
       };
 }
 
+/// Hari libur hari ini menurut server.
+class AbsenLibur {
+  const AbsenLibur({this.jenis, this.nama, this.pesan});
+
+  factory AbsenLibur.fromJson(Map<String, dynamic> json) => AbsenLibur(
+        jenis: json['jenis'] as String?,
+        nama: json['nama'] as String?,
+        pesan: json['pesan'] as String?,
+      );
+
+  /// "kaldik" | "mingguan".
+  final String? jenis;
+
+  /// Nama kegiatan kaldik / "Libur mingguan (Minggu)".
+  final String? nama;
+
+  /// Penjelasan siap tampil dari server.
+  final String? pesan;
+}
+
 /// Jawaban GET /api/absen/status.
 class StatusAbsen {
-  const StatusAbsen({required this.aktif, this.sekolah, this.hariIni});
+  const StatusAbsen({required this.aktif, this.sekolah, this.hariIni, this.libur});
 
   factory StatusAbsen.fromJson(Map<String, dynamic> json) => StatusAbsen(
         aktif: json['aktif'] as bool? ?? false,
@@ -113,6 +136,9 @@ class StatusAbsen {
         hariIni: json['hari_ini'] is Map<String, dynamic>
             ? AbsenHariIni.fromJson(json['hari_ini'] as Map<String, dynamic>)
             : null,
+        libur: json['libur'] is Map<String, dynamic>
+            ? AbsenLibur.fromJson(json['libur'] as Map<String, dynamic>)
+            : null,
       );
 
   /// False bila sekolah belum mengatur/mengaktifkan absensi.
@@ -120,9 +146,12 @@ class StatusAbsen {
   final AbsenSekolah? sekolah;
   final AbsenHariIni? hariIni;
 
+  /// Terisi bila hari ini hari libur: absen tidak dilakukan.
+  final AbsenLibur? libur;
+
   /// Salinan dengan catatan hari ini diganti (dari jawaban POST).
   StatusAbsen denganHariIni(AbsenHariIni? baru) =>
-      StatusAbsen(aktif: aktif, sekolah: sekolah, hariIni: baru);
+      StatusAbsen(aktif: aktif, sekolah: sekolah, hariIni: baru, libur: libur);
 }
 
 /// "123 m" di bawah 1 km, "1,2 km" di atasnya.
