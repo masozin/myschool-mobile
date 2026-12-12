@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>MySchool memakai lokasi Anda saat aplikasi dibuka untuk memeriksa jarak ke sekolah ketika absen masuk dan pulang.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>MySchool memakai Face ID untuk membuka kunci aplikasi. Pemeriksaan di perangkat Anda; data wajah tidak dikirim ke server.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

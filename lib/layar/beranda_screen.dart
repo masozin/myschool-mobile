@@ -7,6 +7,7 @@ import '../model/info.dart';
 import '../model/jadwal.dart';
 import 'absen_screen.dart';
 import 'komponen.dart';
+import 'pengaturan_kunci_screen.dart';
 
 /// Beranda modern: sapaan, kartu "saat ini" bergradasi, linimasa
 /// jadwal mengajar hari ini, dan menu cepat ke tab lain.
@@ -31,6 +32,49 @@ class _BerandaScreenState extends State<BerandaScreen> {
   void initState() {
     super.initState();
     _muat();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tawarkanKunci());
+  }
+
+  /// Sesudah login baru: tawarkan kunci sidik jari/PIN sekali
+  /// bila perangkat mendukung; tidak memaksa.
+  Future<void> _tawarkanKunci() async {
+    final sesi = context.read<Sesi>();
+    if (!sesi.tawaranKunci) return;
+    sesi.tawaranKunciSelesai();
+    if (!await sesi.perangkatMendukungKunci() || !mounted) return;
+    final aktifkan = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kunci aplikasi dengan sidik jari/PIN?'),
+        content: const Text(
+          'Sesudah aktif, membuka MySchool meminta sidik jari, wajah, '
+          'atau PIN/pola perangkat Anda. Pemeriksaan di HP ini; '
+          'biometrik tidak dikirim ke server. Bisa diubah kapan pun '
+          'di kartu Keamanan Beranda.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Aktifkan'),
+          ),
+        ],
+      ),
+    );
+    if (aktifkan != true || !mounted) return;
+    final galat = await sesi.aturKunciAktif(true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          galat ?? 'Kunci aplikasi aktif. Bawaan: terkunci sesudah '
+              '5 menit di latar belakang.',
+        ),
+      ),
+    );
   }
 
   Future<void> _muat() async {
@@ -199,6 +243,59 @@ class _BerandaScreenState extends State<BerandaScreen> {
                           ),
                           Text(
                             'Absen masuk & pulang berdasarkan lokasi sekolah',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: tema.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      color: tema.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // ── Keamanan: kunci sidik jari/PIN ────────────
+              KartuModern(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const PengaturanKunciScreen(),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: tema.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.fingerprint,
+                        size: 24,
+                        color: tema.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Keamanan',
+                            style: tema.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            context.watch<Sesi>().kunciAktif
+                                ? 'Kunci sidik jari/PIN aktif'
+                                : 'Kunci aplikasi dengan sidik jari/PIN',
                             style: tema.textTheme.bodySmall?.copyWith(
                               color: tema.colorScheme.onSurfaceVariant,
                             ),

@@ -3,6 +3,8 @@
     <!-- Absen Guru (geofence): lokasi saat aplikasi dipakai saja. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Kunci aplikasi: sidik jari/wajah/PIN perangkat (local_auth). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <application
         android:label="MySchool"
         android:name="${applicationName}"

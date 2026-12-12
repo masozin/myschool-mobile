@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'layanan/sesi.dart';
 import 'layar/beranda_screen.dart';
 import 'layar/jadwal_screen.dart';
+import 'layar/kunci_screen.dart';
 import 'layar/login_screen.dart';
 import 'layar/presensi_rombel_screen.dart';
 import 'layar/siswa_daftar_screen.dart';
@@ -18,9 +19,40 @@ void main() {
 }
 
 /// Akar aplikasi: gerbang sesi — layar pemuat saat sesi dipulihkan,
-/// rangka utama bila sudah masuk, Login bila belum.
-class AplikasiMySchool extends StatelessWidget {
+/// rangka utama bila sudah masuk, Login bila belum. Bila kunci
+/// aplikasi aktif dan jedanya terlampaui, layar kunci menutupi
+/// seluruh isi (termasuk halaman yang sedang terbuka).
+class AplikasiMySchool extends StatefulWidget {
   const AplikasiMySchool({super.key});
+
+  @override
+  State<AplikasiMySchool> createState() => _AplikasiMySchoolState();
+}
+
+class _AplikasiMySchoolState extends State<AplikasiMySchool>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final sesi = context.read<Sesi>();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      sesi.aplikasiKeLatar();
+    } else if (state == AppLifecycleState.resumed) {
+      sesi.aplikasiKembali();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +62,15 @@ class AplikasiMySchool extends StatelessWidget {
       title: 'MySchool',
       debugShowCheckedModeBanner: false,
       theme: temaMySchool(),
+      builder: (context, child) {
+        final terkunci = sesi.sudahMasuk && sesi.terkunci;
+        return Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            if (terkunci) const Positioned.fill(child: KunciScreen()),
+          ],
+        );
+      },
       home: sesi.memeriksa
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : sesi.sudahMasuk

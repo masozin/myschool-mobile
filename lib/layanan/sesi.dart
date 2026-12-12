@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../konfigurasi.dart';
 import '../model/pengguna.dart';
@@ -11,8 +12,11 @@ import 'api_client.dart';
 class Sesi extends ChangeNotifier {
   static const _kunciToken = 'token_api';
   static const _kunciServer = 'alamat_server';
+  static const _kunciKunciAktif = 'kunci_aplikasi_aktif';
+  static const _kunciJeda = 'kunci_aplikasi_jeda_menit';
 
   final _penyimpanan = const FlutterSecureStorage();
+  final _autentikasiLokal = LocalAuthentication();
 
   Pengguna? pengguna;
   String? _token;
@@ -22,6 +26,154 @@ class Sesi extends ChangeNotifier {
   bool memeriksa = true;
 
   bool get sudahMasuk => pengguna != null;
+
+  // ── Kunci aplikasi (sidik jari/wajah/PIN perangkat) ───────
+  // Pemeriksaan sepenuhnya di perangkat (local_auth); data
+  // biometrik tidak pernah dikirim ke server. Login pertama
+  // tetap email/NIP + kata sandi; kunci hanya menjaga sesi
+  // yang sudah masuk.
+
+  /// Saklar kunci aplikasi aktif (tersimpan di perangkat).
+  bool kunciAktif = false;
+
+  /// Jeda kunci: 0 = setiap aplikasi dibuka/dilanjutkan,
+  /// 5 = sesudah 5 menit di latar belakang (bawaan).
+  int jedaKunciMenit = 5;
+
+  /// True bila aplikasi sedang terkunci (isi tidak ditampilkan).
+  bool terkunci = false;
+
+  /// True sesudah login baru bila kunci belum aktif — Beranda
+  /// menawarkan mengaktifkannya sekali, tidak memaksa.
+  bool tawaranKunci = false;
+
+  DateTime? _keLatarPada;
+  DateTime? _terakhirDibukaPada;
+  bool _sedangAutentikasi = false;
+
+  /// Perangkat punya kunci layar/biometrik terdaftar yang bisa
+  /// dipakai membuka kunci (sidik jari, wajah, atau PIN/pola).
+  Future<bool> perangkatMendukungKunci() async {
+    try {
+      return await _autentikasiLokal.isDeviceSupported();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Minta autentikasi perangkat. Mengembalikan null bila
+  /// berhasil, atau pesan galat yang terbaca bila gagal/batal.
+  /// biometricOnly false: PIN/pola kunci layar jadi cadangan.
+  Future<String?> _autentikasi(String alasan) async {
+    if (_sedangAutentikasi) return 'Autentikasi sedang berjalan.';
+    _sedangAutentikasi = true;
+    try {
+      final berhasil = await _autentikasiLokal.authenticate(
+        localizedReason: alasan,
+        biometricOnly: false,
+        persistAcrossBackgrounding: true,
+      );
+      return berhasil ? null : 'Autentikasi dibatalkan.';
+    } on LocalAuthException catch (e) {
+      if (e.code == LocalAuthExceptionCode.temporaryLockout ||
+          e.code == LocalAuthExceptionCode.biometricLockout) {
+        return 'Terlalu banyak percobaan gagal. Tunggu sebentar, '
+            'lalu coba lagi dengan PIN/pola perangkat.';
+      }
+      if (e.code == LocalAuthExceptionCode.noBiometricHardware ||
+          e.code == LocalAuthExceptionCode.noCredentialsSet) {
+        return 'Perangkat belum punya sidik jari/wajah atau PIN/pola '
+            'kunci layar. Atur dulu di Pengaturan HP.';
+      }
+      return 'Autentikasi gagal atau dibatalkan. Coba lagi.';
+    } catch (_) {
+      return 'Autentikasi tidak dapat dilakukan di perangkat ini.';
+    } finally {
+      _sedangAutentikasi = false;
+    }
+  }
+
+  /// Buka kunci aplikasi. Null = terbuka, selain itu pesan galat.
+  Future<String?> bukaKunci() async {
+    final galat = await _autentikasi(
+      'Buka kunci MySchool dengan sidik jari, wajah, atau PIN/pola perangkat',
+    );
+    if (galat == null) {
+      terkunci = false;
+      _keLatarPada = null;
+      _terakhirDibukaPada = DateTime.now();
+      notifyListeners();
+    }
+    return galat;
+  }
+
+  /// Aktifkan/nonaktifkan kunci. Mengubahnya wajib autentikasi
+  /// perangkat dulu agar orang lain tidak mengubah pengaturan.
+  /// Null = tersimpan, selain itu pesan galat.
+  Future<String?> aturKunciAktif(bool aktif) async {
+    if (aktif && !await perangkatMendukungKunci()) {
+      return 'Perangkat ini belum mendukung kunci aplikasi: belum ada '
+          'sidik jari/wajah terdaftar maupun PIN/pola kunci layar. '
+          'Atur dulu di Pengaturan HP, lalu coba lagi.';
+    }
+    final galat = await _autentikasi(
+      aktif
+          ? 'Konfirmasi untuk mengaktifkan kunci aplikasi MySchool'
+          : 'Konfirmasi untuk menonaktifkan kunci aplikasi MySchool',
+    );
+    if (galat != null) return galat;
+    kunciAktif = aktif;
+    terkunci = false;
+    tawaranKunci = false;
+    _terakhirDibukaPada = DateTime.now();
+    await _penyimpanan.write(
+      key: _kunciKunciAktif,
+      value: aktif ? '1' : '0',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Ubah jeda kunci (0 atau 5 menit), tersimpan di perangkat.
+  Future<void> aturJedaKunci(int menit) async {
+    jedaKunciMenit = menit;
+    await _penyimpanan.write(key: _kunciJeda, value: '$menit');
+    notifyListeners();
+  }
+
+  /// Aplikasi masuk latar belakang: catat waktunya.
+  void aplikasiKeLatar() {
+    if (_sedangAutentikasi) return;
+    _keLatarPada = DateTime.now();
+  }
+
+  /// Aplikasi kembali ke depan: kunci bila jeda terlampaui.
+  void aplikasiKembali() {
+    if (!kunciAktif || !sudahMasuk || terkunci || _sedangAutentikasi) {
+      return;
+    }
+    // Prompt biometrik sendiri bisa memicu latar sesaat; jangan
+    // langsung mengunci lagi sesudah baru dibuka.
+    final dibuka = _terakhirDibukaPada;
+    if (dibuka != null &&
+        DateTime.now().difference(dibuka) < const Duration(seconds: 10)) {
+      _keLatarPada = null;
+      return;
+    }
+    final sejak = _keLatarPada;
+    _keLatarPada = null;
+    if (sejak == null) return;
+    final berlalu = DateTime.now().difference(sejak);
+    if (berlalu >= Duration(minutes: jedaKunciMenit)) {
+      terkunci = true;
+      notifyListeners();
+    }
+  }
+
+  /// Tandai tawaran kunci sesudah login sudah ditampilkan.
+  void tawaranKunciSelesai() {
+    tawaranKunci = false;
+  }
 
   ApiClient get api => ApiClient(
         alamatServer: alamatServer,
@@ -34,11 +186,16 @@ class Sesi extends ChangeNotifier {
     try {
       alamatServer =
           await _penyimpanan.read(key: _kunciServer) ?? kAlamatServerBawaan;
+      kunciAktif = await _penyimpanan.read(key: _kunciKunciAktif) == '1';
+      jedaKunciMenit =
+          int.tryParse(await _penyimpanan.read(key: _kunciJeda) ?? '') ?? 5;
       _token = await _penyimpanan.read(key: _kunciToken);
 
       if (_token != null) {
         final data = await api.getJson('/saya');
         pengguna = Pengguna.fromJson(data['pengguna'] as Map<String, dynamic>);
+        // Sesi pulih + kunci aktif: aplikasi mulai terkunci.
+        terkunci = kunciAktif;
       }
     } catch (_) {
       _token = null;
@@ -68,6 +225,10 @@ class Sesi extends ChangeNotifier {
 
     await _penyimpanan.write(key: _kunciToken, value: _token);
     await _penyimpanan.write(key: _kunciServer, value: alamatServer);
+    terkunci = false;
+    _terakhirDibukaPada = DateTime.now();
+    // Tawarkan kunci sekali sesudah login bila belum aktif.
+    tawaranKunci = !kunciAktif;
     notifyListeners();
   }
 
@@ -87,6 +248,13 @@ class Sesi extends ChangeNotifier {
   }
 
   Future<void> _bersihkan() async {
+    // Keluar = logout penuh: kunci aplikasi ikut dimatikan agar
+    // pengguna berikutnya tidak terkunci sesi orang lain.
+    kunciAktif = false;
+    terkunci = false;
+    tawaranKunci = false;
+    _keLatarPada = null;
+    await _penyimpanan.delete(key: _kunciKunciAktif);
     _token = null;
     pengguna = null;
     await _penyimpanan.delete(key: _kunciToken);

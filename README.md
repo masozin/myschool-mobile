@@ -78,3 +78,52 @@ di HP asli:
 7. **Uji fake GPS (bila perlu):** aktifkan aplikasi fake GPS
    yang menunjuk titik sekolah dari tempat lain — layar memberi
    peringatan lokasi palsu dan server menolak absennya.
+
+## Kunci Aplikasi (sidik jari / wajah / PIN)
+
+Login pertama tetap email/NIP + kata sandi. Sesudah masuk,
+aplikasi dapat dikunci dan dibuka dengan sidik jari, wajah,
+atau PIN/pola kunci layar perangkat (`local_auth`,
+`biometricOnly: false` sehingga PIN/pola jadi cadangan).
+Pemeriksaan sepenuhnya di perangkat — data biometrik tidak
+pernah dikirim ke server.
+
+- Sesudah login baru, aplikasi menawarkan mengaktifkan kunci
+  sekali (tidak memaksa) bila perangkat mendukung.
+- Pengaturan ada di kartu **Keamanan** di Beranda: saklar
+  **Kunci aplikasi dengan sidik jari/PIN** dan jeda kunci
+  **Setiap aplikasi dibuka** atau **Sesudah 5 menit di latar
+  belakang** (bawaan 5 menit). Mengubah saklar wajib
+  autentikasi perangkat.
+- Bila perangkat belum punya sidik jari/wajah terdaftar
+  maupun PIN/pola kunci layar, saklar tidak bisa diaktifkan
+  dan penjelasannya ditampilkan; atur dulu di Pengaturan HP.
+- Layar kunci menutupi seluruh isi aplikasi; gagal/batal
+  tetap terkunci, ada tombol **Buka Kunci** untuk mencoba
+  lagi dan **Keluar** (logout penuh, kunci ikut dimatikan).
+
+### Cara uji di HP asli
+
+Emulator umumnya tidak punya biometrik nyata — uji di HP
+asli yang sudah ada sidik jari/wajah dan PIN/pola:
+
+1. `flutter pub get`, lalu jalankan/pasang ulang aplikasi
+   (izin `USE_BIOMETRIC` dan `FlutterFragmentActivity` baru
+   perlu pemasangan ulang, bukan sekadar hot reload).
+2. Keluar lalu masuk lagi dengan email/NIP + kata sandi —
+   tawaran mengaktifkan kunci muncul sekali; pilih
+   **Aktifkan** dan selesaikan prompt sidik jari/PIN.
+3. Tutup aplikasi sepenuhnya lalu buka lagi — layar kunci
+   tampil menutupi isi, prompt muncul; batalkan prompt,
+   aplikasi tetap terkunci; tekan **Buka Kunci** dan
+   autentikasi dengan sidik jari, lalu ulangi dan pakai
+   PIN/pola sebagai cadangan.
+4. Jeda bawaan 5 menit: pindah ke aplikasi lain sebentar
+   lalu kembali — tidak terkunci; tinggalkan lebih dari
+   5 menit — terkunci. Ubah jeda ke **Setiap aplikasi
+   dibuka** di kartu Keamanan: pindah aplikasi lalu kembali
+   langsung terkunci.
+5. Di layar kunci pilih **Keluar** — kembali ke Login dan
+   kunci mati; masuk lagi, tawaran kunci muncul sekali lagi.
+6. Bila ada HP tanpa PIN/pola/biometrik: kartu Keamanan
+   menampilkan penjelasan dan saklar tidak bisa diaktifkan.
