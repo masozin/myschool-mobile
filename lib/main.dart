@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'layanan/notifikasi.dart';
 import 'layanan/sesi.dart';
 import 'layar/beranda_screen.dart';
 import 'layar/jadwal_screen.dart';
@@ -10,6 +11,10 @@ import 'layar/presensi_rombel_screen.dart';
 import 'layar/siswa_daftar_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Notifikasi lokal pengingat; kegagalan inisialisasi tidak
+  // boleh menghalangi aplikasi terbuka.
+  Notifikasi.siapkan();
   runApp(
     ChangeNotifierProvider(
       create: (_) => Sesi()..pulihkan(),
@@ -176,6 +181,30 @@ class _UtamaScreenState extends State<UtamaScreen> {
   int _tab = 0;
 
   void _bukaTab(int indeks) => setState(() => _tab = indeks);
+
+  @override
+  void initState() {
+    super.initState();
+    // Ketuk notifikasi pengingat membuka tab terkait:
+    // jadwal -> tab Jadwal, selain itu Beranda.
+    Notifikasi.onKetuk = (tujuan) {
+      if (mounted) _bukaTab(tujuan == 'jadwal' ? 1 : 0);
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final tertunda = Notifikasi.tujuanTertunda;
+      Notifikasi.tujuanTertunda = null;
+      final tujuan = tertunda ?? await Notifikasi.tujuanDariPeluncuran();
+      if (tujuan != null && mounted) {
+        _bukaTab(tujuan == 'jadwal' ? 1 : 0);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    Notifikasi.onKetuk = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

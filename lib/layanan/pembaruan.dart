@@ -51,6 +51,14 @@ class Pembaruan {
   /// Pemeriksaan otomatis hanya sekali per sesi aplikasi.
   static bool _sudahPeriksaOtomatis = false;
 
+  /// Rilis lebih baru hasil pemeriksaan terakhir, untuk kartu
+  /// Pembaruan di Beranda. Null bila sudah terbaru, belum ada
+  /// rilis, atau pemeriksaan gagal — kartu tidak ditampilkan.
+  static RilisTerbaru? _rilisBaru;
+  static String? _versiSekarang;
+
+  static RilisTerbaru? get rilisBaru => _rilisBaru;
+
   /// Versi terpasang, mis. 1.1.0 (2).
   static Future<String> versiTerpasang() async {
     final info = await PackageInfo.fromPlatform();
@@ -175,20 +183,45 @@ class Pembaruan {
     );
   }
 
-  /// Periksa pembaruan dan tampilkan dialog bila ada versi baru.
-  ///
-  /// [otomatis] true (dari Beranda): diam-diam — kegagalan
-  /// diabaikan, versi sama tidak menampilkan apa pun, dan hanya
-  /// sekali per sesi. Manual: semua hasil dilaporkan.
-  static Future<void> periksa(
-    BuildContext context, {
-    bool otomatis = false,
-  }) async {
-    if (otomatis) {
-      if (_sudahPeriksaOtomatis) return;
-      _sudahPeriksaOtomatis = true;
+  /// Pemeriksaan diam-diam dari Beranda, sekali per sesi:
+  /// mengembalikan rilis yang lebih baru bila ada, null bila
+  /// sudah terbaru / belum ada rilis / gagal (offline dsb.).
+  /// Tidak menampilkan dialog — kartu di Beranda yang menjadi
+  /// pemberitahuannya, dialog baru muncul saat kartu diketuk.
+  static Future<RilisTerbaru?> periksaDiamDiam() async {
+    if (_sudahPeriksaOtomatis) return _rilisBaru;
+    _sudahPeriksaOtomatis = true;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final rilis = await ambilRilisTerbaru();
+      _versiSekarang = info.version;
+      _rilisBaru =
+          bandingVersi(rilis.versi, info.version) > 0 ? rilis : null;
+    } catch (_) {
+      // Diam-diam: kartu cukup tidak ditampilkan.
+      _rilisBaru = null;
     }
+    return _rilisBaru;
+  }
 
+  /// Dialog pembaruan dari hasil pemeriksaan tersimpan (ketukan
+  /// kartu Beranda) tanpa memeriksa ulang ke GitHub.
+  static Future<void> tampilkanPembaruanTersimpan(
+    BuildContext context,
+  ) async {
+    final rilis = _rilisBaru;
+    final versi = _versiSekarang;
+    if (rilis == null || versi == null) {
+      await periksa(context);
+      return;
+    }
+    await _dialogPembaruan(context, rilis, versi);
+  }
+
+  /// Pemeriksaan manual (dari layar Keamanan): semua hasil
+  /// dilaporkan — ada versi baru, sudah terbaru, maupun gagal.
+  /// Hasilnya juga memperbarui kartu Beranda.
+  static Future<void> periksa(BuildContext context) async {
     final RilisTerbaru rilis;
     final String versiSekarang;
     try {
@@ -196,12 +229,12 @@ class Pembaruan {
       versiSekarang = info.version;
       rilis = await ambilRilisTerbaru();
     } on GalatPembaruan catch (e) {
-      if (!otomatis && context.mounted) {
+      if (context.mounted) {
         await _dialogPesan(context, 'Periksa Pembaruan', e.pesan);
       }
       return;
     } catch (_) {
-      if (!otomatis && context.mounted) {
+      if (context.mounted) {
         await _dialogPesan(
           context,
           'Periksa Pembaruan',
@@ -211,16 +244,18 @@ class Pembaruan {
       return;
     }
 
+    _versiSekarang = versiSekarang;
+    _rilisBaru =
+        bandingVersi(rilis.versi, versiSekarang) > 0 ? rilis : null;
+
     if (!context.mounted) return;
-    if (bandingVersi(rilis.versi, versiSekarang) <= 0) {
-      if (!otomatis) {
-        await _dialogPesan(
-          context,
-          'Sudah Versi Terbaru',
-          'MySchool versi $versiSekarang yang terpasang adalah '
-              'versi terbaru (rilis GitHub v${rilis.versi}).',
-        );
-      }
+    if (_rilisBaru == null) {
+      await _dialogPesan(
+        context,
+        'Sudah Versi Terbaru',
+        'MySchool versi $versiSekarang yang terpasang adalah '
+            'versi terbaru (rilis GitHub v${rilis.versi}).',
+      );
       return;
     }
 

@@ -223,3 +223,27 @@ foreground adaptif 108dp per kepadatan dengan logo di zona aman
 tengah), misalnya dengan Python PIL atau Android Studio
 (Image Asset). Android di bawah API 26 tanpa PNG hasil generate
 ulang akan memakai ikon lama/bawaan.
+
+## Notifikasi Lokal (pengingat)
+
+Pengingat dijadwalkan di HP guru sendiri (bukan push dari
+server) dari data `GET /api/pengingat` (14 hari ke depan),
+dipasang ulang tiap Beranda dimuat:
+
+- Jadwal pelajaran: 15 menit sebelum jam mengajar (blok
+  berurutan di rombel + mapel yang sama digabung satu
+  rentang; hari libur mingguan + libur kalender pendidikan
+  tidak diingatkan).
+- Ulang tahun: pagi hari 06.30 — ucapan untuk diri sendiri,
+  kabar rekan yang berulang tahun.
+- Kegiatan kalender pendidikan: sehari sebelumnya 16.00
+  dan pagi harinya 06.00.
+
+Saklar per jenis + status izin ada di layar Keamanan.
+Izin notifikasi (Android 13+) diminta dengan penjelasan
+sekali di Beranda; izin alarm tepat opsional — ditolak pun
+pengingat tetap dipasang mode tidak tepat (waktu bisa
+bergeser beberapa menit). Ketuk notifikasi membuka tab
+Jadwal (pengingat jadwal) atau Beranda (lainnya). Keluar
+dari aplikasi membatalkan semua pengingat. Plugin native
+baru: pasang ulang penuh, hot restart tidak cukup.

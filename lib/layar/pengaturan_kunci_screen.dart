@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../layanan/notifikasi.dart';
+import '../layanan/pembaruan.dart';
 import '../layanan/sesi.dart';
 import 'komponen.dart';
 
@@ -21,12 +23,43 @@ class PengaturanKunciScreen extends StatefulWidget {
 class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
   bool _memproses = false;
   bool _terbuktiTidakTersedia = false;
+  PengaturanNotifikasi _notif = const PengaturanNotifikasi();
+  bool? _izinNotif;
+  bool? _alarmTepat;
 
   @override
   void initState() {
     super.initState();
     _periksaDukungan();
+    _muatNotifikasi();
   }
+
+  Future<void> _muatNotifikasi() async {
+    final atur = await Notifikasi.pengaturan();
+    final izin = await Notifikasi.izinDiberikan();
+    final tepat = await Notifikasi.alarmTepatBisa();
+    if (!mounted) return;
+    setState(() {
+      _notif = atur;
+      _izinNotif = izin;
+      _alarmTepat = tepat;
+    });
+  }
+
+  /// Ubah saklar pengingat: simpan, minta izin bila baru
+  /// diaktifkan, lalu pasang ulang jadwal pengingatnya.
+  Future<void> _ubahNotif(PengaturanNotifikasi baru) async {
+    setState(() => _notif = baru);
+    await Notifikasi.simpanPengaturan(baru);
+    if (baru.adaYangAktif && !await Notifikasi.izinDiberikan()) {
+      await Notifikasi.mintaIzin();
+      await Notifikasi.tandaiIzinDitanya();
+    }
+    if (!mounted) return;
+    await Notifikasi.jadwalkanUlang(context.read<Sesi>().api);
+    await _muatNotifikasi();
+  }
+
 
   Future<void> _periksaDukungan() async {
     final tidakTersedia =
@@ -176,6 +209,169 @@ class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
             'Keluar dari aplikasi mematikan kunci ini.',
             style: tema.textTheme.bodySmall?.copyWith(
               color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+
+          const SizedBox(height: 22),
+          const JudulBagian(
+            teks: 'Pengingat Notifikasi',
+            ikon: Icons.notifications_outlined,
+          ),
+          const SizedBox(height: 10),
+          KartuModern(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  value: _notif.jadwal,
+                  onChanged: (v) => _ubahNotif(_notif.salin(jadwal: v)),
+                  title: const Text('Jadwal pelajaran'),
+                  subtitle: const Text(
+                    'Pengingat 15 menit sebelum jam mengajar Anda.',
+                  ),
+                ),
+                SwitchListTile(
+                  value: _notif.ulangTahun,
+                  onChanged: (v) =>
+                      _ubahNotif(_notif.salin(ulangTahun: v)),
+                  title: const Text('Ulang tahun'),
+                  subtitle: const Text(
+                    'Ucapan pagi hari untuk Anda dan kabar rekan '
+                    'yang berulang tahun.',
+                  ),
+                ),
+                SwitchListTile(
+                  value: _notif.kegiatan,
+                  onChanged: (v) => _ubahNotif(_notif.salin(kegiatan: v)),
+                  title: const Text('Kegiatan sekolah'),
+                  subtitle: const Text(
+                    'Pengingat kegiatan kalender pendidikan sehari '
+                    'sebelumnya dan pagi harinya.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          KartuModern(
+            onTap: () async {
+              if (_izinNotif != true) {
+                await Notifikasi.mintaIzin();
+                await Notifikasi.tandaiIzinDitanya();
+              } else if (_alarmTepat != true) {
+                await Notifikasi.mintaAlarmTepat();
+              }
+              await _muatNotifikasi();
+              if (mounted) {
+                await Notifikasi.jadwalkanUlang(
+                  context.read<Sesi>().api,
+                );
+              }
+            },
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: tema.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.notifications_active_outlined,
+                    size: 24,
+                    color: tema.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Izin notifikasi',
+                        style: tema.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        _izinNotif == null
+                            ? 'Memeriksa izin…'
+                            : _izinNotif != true
+                            ? 'Belum diizinkan — ketuk untuk meminta izin.'
+                            : _alarmTepat == true
+                            ? 'Diizinkan, alarm tepat aktif: pengingat '
+                                  'bunyi persis waktunya.'
+                            : 'Diizinkan. Alarm tepat belum aktif: '
+                                  'pengingat tetap bunyi, waktunya bisa '
+                                  'bergeser beberapa menit. Ketuk '
+                                  'untuk mengatur.',
+                        style: tema.textTheme.bodySmall?.copyWith(
+                          color: tema.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right,
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          const JudulBagian(
+            teks: 'Pembaruan Aplikasi',
+            ikon: Icons.system_update,
+          ),
+          const SizedBox(height: 10),
+          KartuModern(
+            onTap: () => Pembaruan.periksa(context),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.system_update,
+                    size: 24,
+                    color: Colors.blue.shade700,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Periksa Pembaruan',
+                        style: tema.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      FutureBuilder<String>(
+                        future: Pembaruan.versiTerpasang(),
+                        builder: (_, cuplikan) => Text(
+                          cuplikan.hasData
+                              ? 'Versi ${cuplikan.data} — ketuk untuk '
+                                  'memeriksa pembaruan'
+                              : 'Ketuk untuk memeriksa pembaruan',
+                          style: tema.textTheme.bodySmall?.copyWith(
+                            color: tema.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right,
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ],
             ),
           ),
         ],

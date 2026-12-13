@@ -6,6 +6,7 @@ import 'package:local_auth/local_auth.dart';
 import '../konfigurasi.dart';
 import '../model/pengguna.dart';
 import 'api_client.dart';
+import 'notifikasi.dart';
 
 /// Keadaan sesi aplikasi: token Sanctum, alamat server, dan
 /// profil pengguna. Disimpan aman di perangkat agar guru tidak
@@ -347,6 +348,9 @@ class Sesi extends ChangeNotifier {
     kunciAktif = false;
     terkunci = false;
     tawaranKunci = false;
+    // Pengingat milik pengguna yang keluar tidak boleh
+    // berbunyi untuk pengguna berikutnya di HP yang sama.
+    Notifikasi.batalkanSemua();
     _keLatarPada = null;
     await _penyimpanan.delete(key: _kunciKunciAktif);
     _token = null;

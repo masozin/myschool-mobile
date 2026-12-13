@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../layanan/notifikasi.dart';
 import '../layanan/pembaruan.dart';
 import '../layanan/sesi.dart';
 import '../konfigurasi.dart';
@@ -35,8 +36,12 @@ class _BerandaScreenState extends State<BerandaScreen> {
     _muat();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _tawarkanKunci();
-      // Pembaruan GitHub Releases: diam-diam, sekali per sesi.
-      if (mounted) await Pembaruan.periksa(context, otomatis: true);
+      await _tawarkanNotifikasi();
+      // Pembaruan GitHub Releases: diperiksa diam-diam sekali
+      // per sesi; kartu pembaruan hanya muncul bila ada versi
+      // lebih baru (tanpa dialog otomatis yang mengganggu).
+      await Pembaruan.periksaDiamDiam();
+      if (mounted) setState(() {});
     });
   }
 
@@ -82,6 +87,89 @@ class _BerandaScreenState extends State<BerandaScreen> {
     );
   }
 
+  /// Sekali saja: jelaskan pengingat lokal lalu minta izin
+  /// notifikasi. Ditolak pun tidak memaksa — saklarnya ada
+  /// di layar Keamanan, dan pengingat tanpa alarm tepat
+  /// tetap dipasang dengan mode tidak tepat.
+  Future<void> _tawarkanNotifikasi() async {
+    if (await Notifikasi.izinSudahDitanya() || !mounted) return;
+    final atur = await Notifikasi.pengaturan();
+    if (!atur.adaYangAktif || !mounted) return;
+    if (await Notifikasi.izinDiberikan()) {
+      await Notifikasi.tandaiIzinDitanya();
+      return;
+    }
+    final aktifkan = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Aktifkan pengingat?'),
+        content: const Text(
+          'MySchool dapat mengingatkan Anda 15 menit sebelum '
+          'jadwal pelajaran, mengucapkan selamat ulang tahun '
+          'di pagi hari, dan mengabari kegiatan sekolah. '
+          'Pengingat dijadwalkan di HP ini dan tetap bunyi '
+          'walau internet mati. Jenisnya bisa dipilih di '
+          'layar Keamanan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Aktifkan'),
+          ),
+        ],
+      ),
+    );
+    await Notifikasi.tandaiIzinDitanya();
+    if (aktifkan != true || !mounted) return;
+    final diizinkan = await Notifikasi.mintaIzin();
+    if (!mounted) return;
+    if (!diizinkan) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Izin notifikasi belum diberikan. Pengingat bisa '
+            'diaktifkan nanti di layar Keamanan.',
+          ),
+        ),
+      );
+      return;
+    }
+    // Alarm tepat membuat pengingat bunyi persis waktunya;
+    // tanpa itu pun pengingat tetap dipasang tidak tepat.
+    if (!await Notifikasi.alarmTepatBisa() && mounted) {
+      final aturAlarm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Alarm tepat (opsional)'),
+          content: const Text(
+            'Agar pengingat bunyi persis 15 menit sebelum '
+            'jadwal, Android meminta izin alarm tepat. Tanpa '
+            'izin ini pengingat tetap bunyi, hanya waktunya '
+            'bisa bergeser beberapa menit.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Tidak perlu'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Atur alarm tepat'),
+            ),
+          ],
+        ),
+      );
+      if (aturAlarm == true) await Notifikasi.mintaAlarmTepat();
+    }
+    if (mounted) {
+      await Notifikasi.jadwalkanUlang(context.read<Sesi>().api);
+    }
+  }
+
   Future<void> _muat() async {
     try {
       final data = await context.read<Sesi>().api.getJson('/jadwal/hari-ini');
@@ -104,6 +192,11 @@ class _BerandaScreenState extends State<BerandaScreen> {
       setState(() => _info = InfoHariIni.fromJson(dataInfo));
     } catch (_) {
       // Abaikan.
+    }
+    // Pasang ulang pengingat lokal dari data terbaru
+    // (jadwal, ulang tahun, kegiatan 14 hari ke depan).
+    if (mounted) {
+      await Notifikasi.jadwalkanUlang(context.read<Sesi>().api);
     }
   }
 
@@ -266,12 +359,17 @@ class _BerandaScreenState extends State<BerandaScreen> {
 
               // ── Keamanan: kunci sidik jari/PIN ────────────
               KartuModern(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const PengaturanKunciScreen(),
-                  ),
-                ),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PengaturanKunciScreen(),
+                    ),
+                  );
+                  // Pemeriksaan manual di Keamanan bisa menemukan
+                  // pembaruan: segarkan kartu pembaruan di bawah.
+                  if (mounted) setState(() {});
+                },
                 child: Row(
                   children: [
                     Container(
@@ -317,57 +415,83 @@ class _BerandaScreenState extends State<BerandaScreen> {
               ),
               const SizedBox(height: 14),
 
-              // ── Pembaruan aplikasi (GitHub Releases) ──────
-              KartuModern(
-                onTap: () => Pembaruan.periksa(context),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(14),
+              // ── Pembaruan aplikasi: HANYA bila ada versi baru ──
+              if (Pembaruan.rilisBaru != null) ...[
+                KartuModern(
+                  onTap: () =>
+                      Pembaruan.tampilkanPembaruanTersimpan(context),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          Icons.system_update,
+                          size: 24,
+                          color: Colors.blue.shade700,
+                        ),
                       ),
-                      child: Icon(
-                        Icons.system_update,
-                        size: 24,
-                        color: Colors.blue.shade700,
-                      ),
-                    ),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Pembaruan Aplikasi',
-                            style: tema.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Pembaruan v${Pembaruan.rilisBaru!.versi} '
+                                    'Tersedia',
+                                    style: tema.textTheme.titleMedium
+                                        ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.blue.shade700,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: const Text(
+                                    'BARU',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          FutureBuilder<String>(
-                            future: Pembaruan.versiTerpasang(),
-                            builder: (_, cuplikan) => Text(
-                              cuplikan.hasData
-                                  ? 'Versi ${cuplikan.data} — ketuk untuk '
-                                      'memeriksa pembaruan'
-                                  : 'Ketuk untuk memeriksa pembaruan',
+                            Text(
+                              'Ketuk untuk melihat catatan rilis dan '
+                              'memasang pembaruan',
                               style: tema.textTheme.bodySmall?.copyWith(
                                 color: tema.colorScheme.onSurfaceVariant,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Icon(
-                      Icons.chevron_right,
-                      color: tema.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
+                      Icon(
+                        Icons.chevron_right,
+                        color: tema.colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 22),
+                const SizedBox(height: 8),
+              ],
 
               // ── Info hari ini: ucapan, kaldik, ulang tahun ──
               if (_info?.ultahSaya != null) ...[
