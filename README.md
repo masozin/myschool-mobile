@@ -205,3 +205,21 @@ Konsekuensinya: APK pertama berkunci rilis **tidak bisa
 menimpa** aplikasi berkunci debug yang sudah terpasang di HP
 guru — mereka memasang ulang sekali (data login perlu masuk
 lagi), sesudah itu semua pembaruan berikutnya mulus.
+
+## Ikon aplikasi
+
+Ikon launcher Android 8 (API 26) ke atas memakai vektor teks
+`android/app/src/main/res/drawable/ic_launcher_foreground.xml`
+(9 path logo biru-emas, gradasi dipertahankan) dengan latar putih,
+ditunjuk oleh `res/mipmap-anydpi-v26/ic_launcher.xml`. Berkas teks
+ini yang ikut ter-push ke GitHub.
+
+PNG di `res/mipmap-*/ic_launcher*.png` hanya cadangan untuk
+Android di bawah API 26 dan berkas binernya tidak ikut ter-push.
+Bila perlu dibuat ulang, render
+`assets/icon/logo-myschool-1024.png` ke ukuran mipmap
+(mdpi 48, hdpi 72, xhdpi 96, xxhdpi 144, xxxhdpi 192 piksel;
+foreground adaptif 108dp per kepadatan dengan logo di zona aman
+tengah), misalnya dengan Python PIL atau Android Studio
+(Image Asset). Android di bawah API 26 tanpa PNG hasil generate
+ulang akan memakai ikon lama/bawaan.
