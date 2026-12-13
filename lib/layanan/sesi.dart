@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -116,20 +117,72 @@ class Sesi extends ChangeNotifier {
       );
       return berhasil ? null : 'Autentikasi dibatalkan.';
     } on LocalAuthException catch (e) {
-      if (e.code == LocalAuthExceptionCode.temporaryLockout ||
-          e.code == LocalAuthExceptionCode.biometricLockout) {
-        return 'Terlalu banyak percobaan gagal. Tunggu sebentar, '
-            'lalu coba lagi dengan PIN/pola perangkat.';
-      }
-      if (e.code == LocalAuthExceptionCode.noBiometricHardware ||
-          e.code == LocalAuthExceptionCode.noBiometricsEnrolled ||
-          e.code == LocalAuthExceptionCode.noCredentialsSet) {
-        return 'Perangkat belum punya sidik jari/wajah atau PIN/pola '
-            'kunci layar. Atur dulu di Pengaturan HP.';
-      }
-      return 'Autentikasi gagal atau dibatalkan. Coba lagi.';
-    } catch (_) {
-      return 'Autentikasi tidak dapat dilakukan di perangkat ini.';
+      // Semua kode local_auth 3.x dipetakan (daftar terverifikasi
+      // dokumentasi pub.dev local_auth_platform_interface 1.1.0);
+      // kode + keterangan asli selalu ikut agar kegagalan bisa
+      // dilaporkan apa adanya, bukan tertelan pesan umum.
+      final String pesan = switch (e.code) {
+        LocalAuthExceptionCode.authInProgress =>
+          'Autentikasi lain masih berjalan. Tunggu sebentar, lalu coba lagi.',
+        LocalAuthExceptionCode.uiUnavailable =>
+          'Prompt sidik jari/PIN tidak dapat ditampilkan. Pastikan '
+              'aplikasi terpasang ulang penuh (bukan hot restart), '
+              'lalu coba lagi.',
+        LocalAuthExceptionCode.userCanceled =>
+          'Autentikasi dibatalkan.',
+        LocalAuthExceptionCode.timeout =>
+          'Autentikasi kehabisan waktu. Coba lagi.',
+        LocalAuthExceptionCode.systemCanceled =>
+          'Autentikasi dibatalkan sistem (aplikasi berpindah latar). '
+              'Coba lagi.',
+        LocalAuthExceptionCode.noCredentialsSet =>
+          'Perangkat belum punya PIN/pola kunci layar maupun '
+              'sidik jari/wajah terdaftar. Atur dulu di Pengaturan HP.',
+        LocalAuthExceptionCode.noBiometricsEnrolled =>
+          'Sidik jari/wajah belum terdaftar di HP ini. Daftarkan '
+              'dulu di Pengaturan HP, atau pastikan PIN/pola aktif.',
+        LocalAuthExceptionCode.noBiometricHardware =>
+          'Perangkat tidak punya perangkat keras sidik jari/wajah; '
+              'PIN/pola kunci layar tetap bisa dipakai bila terpasang.',
+        LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable =>
+          'Sidik jari/wajah sedang tidak tersedia (mungkin dipakai '
+              'aplikasi lain). Tunggu sebentar, lalu coba lagi.',
+        LocalAuthExceptionCode.temporaryLockout =>
+          'Terlalu banyak percobaan gagal. Tunggu sebentar, '
+              'lalu coba lagi dengan PIN/pola perangkat.',
+        LocalAuthExceptionCode.biometricLockout =>
+          'Sidik jari/wajah terkunci sampai PIN/pola perangkat '
+              'berhasil dipakai. Coba lagi dan pilih PIN/pola.',
+        LocalAuthExceptionCode.userRequestedFallback =>
+          'Anda memilih cara cadangan. Coba lagi dan gunakan '
+              'PIN/pola perangkat.',
+        LocalAuthExceptionCode.deviceError =>
+          'Autentikasi gagal karena galat perangkat.',
+        LocalAuthExceptionCode.unknownError =>
+          'Autentikasi gagal karena sebab yang tidak dikenal.',
+        // Enum ini tidak tertutup: kode masa depan jatuh ke sini.
+        _ => 'Autentikasi gagal.',
+      };
+      final rincian = <String>[
+        e.code.name,
+        if (e.description != null && e.description!.isNotEmpty)
+          e.description!,
+        if (e.details != null) '${e.details}',
+      ].join(': ');
+      return '$pesan\n\nRincian untuk dilaporkan: $rincian';
+    } on MissingPluginException catch (e) {
+      // Plugin native local_auth baru ditambahkan: hot restart
+      // tidak mendaftarkannya, aplikasi wajib dipasang ulang.
+      return 'Komponen sidik jari belum terdaftar di aplikasi yang '
+          'terpasang. Pasang ulang aplikasi secara penuh (bukan '
+          'hot restart), lalu coba lagi.\n\n'
+          'Rincian untuk dilaporkan: MissingPluginException: ${e.message}';
+    } on PlatformException catch (e) {
+      return 'Autentikasi gagal di perangkat ini.\n\n'
+          'Rincian untuk dilaporkan: ${e.code}: ${e.message}';
+    } catch (e) {
+      return 'Autentikasi gagal di perangkat ini.\n\n'
+          'Rincian untuk dilaporkan: ${e.runtimeType}: $e';
     } finally {
       _sedangAutentikasi = false;
     }
