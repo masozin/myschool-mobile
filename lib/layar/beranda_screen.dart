@@ -39,9 +39,11 @@ class _BerandaScreenState extends State<BerandaScreen> {
       await _tawarkanNotifikasi();
       // Pembaruan GitHub Releases: diperiksa diam-diam sekali
       // per sesi; kartu pembaruan hanya muncul bila ada versi
-      // lebih baru (tanpa dialog otomatis yang mengganggu).
+      // lebih baru. Pengecualian: rilis berpenanda [WAJIB]
+      // menampilkan modal terkunci sampai aplikasi diperbarui.
       await Pembaruan.periksaDiamDiam();
       if (mounted) setState(() {});
+      if (mounted) await Pembaruan.tampilkanWajibTersimpan(context);
     });
   }
 

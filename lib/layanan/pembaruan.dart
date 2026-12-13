@@ -23,6 +23,7 @@ class RilisTerbaru {
     required this.urlApk,
     required this.namaApk,
     required this.ukuranApk,
+    required this.wajib,
   });
 
   /// Versi rilis tanpa huruf v, mis. 1.2.0.
@@ -34,6 +35,10 @@ class RilisTerbaru {
   final String? urlApk;
   final String? namaApk;
   final int ukuranApk;
+
+  /// True bila catatan rilis memuat penanda [WAJIB]: aplikasi
+  /// dikunci modal pembaruan sampai diperbarui.
+  final bool wajib;
 }
 
 /// Galat pembaruan yang pesannya siap ditampilkan ke guru.
@@ -58,6 +63,9 @@ class Pembaruan {
   static String? _versiSekarang;
 
   static RilisTerbaru? get rilisBaru => _rilisBaru;
+
+  /// Modal pembaruan wajib sedang tampil (hindari ganda).
+  static bool _modalWajibTerbuka = false;
 
   /// Versi terpasang, mis. 1.1.0 (2).
   static Future<String> versiTerpasang() async {
@@ -172,14 +180,16 @@ class Pembaruan {
       }
     }
 
+    final catatan = (terurai['body'] as String? ?? '').trim();
     return RilisTerbaru(
       versi: tag.replaceFirst(RegExp(r'^[vV]'), ''),
-      catatan: (terurai['body'] as String? ?? '').trim(),
+      catatan: catatan,
       urlHalaman: terurai['html_url'] as String? ??
           'https://github.com/masozin/myschool-mobile/releases',
       urlApk: urlApk,
       namaApk: namaApk,
       ukuranApk: ukuranApk,
+      wajib: RegExp(r'\[wajib\]', caseSensitive: false).hasMatch(catatan),
     );
   }
 
@@ -216,6 +226,19 @@ class Pembaruan {
       return;
     }
     await _dialogPembaruan(context, rilis, versi);
+  }
+
+  /// Bila hasil pemeriksaan tersimpan adalah pembaruan wajib,
+  /// tampilkan modal terkuncinya. Dipanggil Beranda sesudah
+  /// pemeriksaan diam-diam; rilis biasa tidak menampilkan apa
+  /// pun di sini (kartu Beranda saja).
+  static Future<void> tampilkanWajibTersimpan(
+    BuildContext context,
+  ) async {
+    final rilis = _rilisBaru;
+    final versi = _versiSekarang;
+    if (rilis == null || versi == null || !rilis.wajib) return;
+    await _dialogWajib(context, rilis, versi);
   }
 
   /// Pemeriksaan manual (dari layar Keamanan): semua hasil
@@ -284,6 +307,7 @@ class Pembaruan {
 
   static String _catatanRingkas(String catatan) {
     var teks = catatan
+        .replaceAll(RegExp(r'\[wajib\]', caseSensitive: false), '')
         .replaceAll(RegExp(r'^#{1,6}\s*', multiLine: true), '')
         .replaceAll('**', '')
         .trim();
@@ -298,11 +322,141 @@ class Pembaruan {
     return ' (${mb.toStringAsFixed(1).replaceAll('.', ',')} MB)';
   }
 
+  /// Modal pembaruan wajib (catatan rilis memuat [WAJIB]):
+  /// tidak bisa ditutup — tanpa tombol Nanti, ketuk luar dan
+  /// tombol kembali tidak menutupnya — dan aplikasi tidak
+  /// bisa dipakai sebelum diperbarui. Unduhan/pemasangan yang
+  /// gagal atau dibatalkan mengembalikan modal ini dengan
+  /// pesan galat dan tombol coba lagi; halaman rilis di
+  /// peramban disediakan sebagai jalan cadangan.
+  static Future<void> _dialogWajib(
+    BuildContext context,
+    RilisTerbaru rilis,
+    String versiSekarang,
+  ) async {
+    if (_modalWajibTerbuka) return;
+    _modalWajibTerbuka = true;
+    try {
+      final ios = !kIsWeb && Platform.isIOS;
+      final android = !kIsWeb && Platform.isAndroid;
+      final bisaPasang = android && rilis.urlApk != null;
+      String? pesan;
+      while (context.mounted) {
+        final pilihan = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: Text('Pembaruan Wajib v${rilis.versi}'),
+              content: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Versi MySchool yang terpasang sudah tidak '
+                      'dapat digunakan. Perbarui aplikasi untuk '
+                      'melanjutkan.',
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Versi terpasang: $versiSekarang\n'
+                      'Versi terbaru: ${rilis.versi}'
+                      '${_ukuranTerbaca(rilis.ukuranApk)}',
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Catatan rilis',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(_catatanRingkas(rilis.catatan)),
+                    if (ios) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Di iPhone/iPad pembaruan tidak dapat '
+                        'dipasang dari berkas APK. Buka halaman '
+                        'rilisnya untuk petunjuk pembaruan.',
+                      ),
+                    ] else if (android && rilis.urlApk == null) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Rilis ini belum membawa berkas APK, jadi '
+                        'belum bisa dipasang dari aplikasi. Buka '
+                        'halaman rilisnya atau hubungi operator '
+                        'sekolah.',
+                      ),
+                    ],
+                    if (pesan != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        pesan,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.error,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, 'halaman'),
+                  child: const Text('Buka Halaman Rilis'),
+                ),
+                if (bisaPasang)
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, 'unduh'),
+                    child: Text(
+                      pesan == null ? 'Unduh & Pasang' : 'Coba Lagi',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (!context.mounted) return;
+        if (pilihan == 'halaman') {
+          final berhasil = await launchUrl(
+            Uri.parse(rilis.urlHalaman),
+            mode: LaunchMode.externalApplication,
+          );
+          pesan = berhasil
+              ? 'Sesudah memasang versi terbaru dari halaman '
+                  'rilis, buka kembali MySchool. Bila belum '
+                  'terpasang, gunakan tombol Unduh & Pasang di '
+                  'sini.'
+              : 'Halaman rilis tidak dapat dibuka. Alamatnya: '
+                  '${rilis.urlHalaman}';
+          continue;
+        }
+        if (pilihan != 'unduh') {
+          // Seharusnya tidak terjadi (modal tidak bisa
+          // ditutup), tetapi bila terjadi tampilkan lagi.
+          continue;
+        }
+        final galat = await _unduhDanPasang(context, rilis, wajib: true);
+        pesan = galat ??
+            'Pemasang Android sudah dibuka. Selesaikan '
+                'pemasangan versi terbaru; bila pemasangan '
+                'dibatalkan, tekan Coba Lagi di sini.';
+      }
+    } finally {
+      _modalWajibTerbuka = false;
+    }
+  }
+
   static Future<void> _dialogPembaruan(
     BuildContext context,
     RilisTerbaru rilis,
     String versiSekarang,
   ) async {
+    if (rilis.wajib) {
+      await _dialogWajib(context, rilis, versiSekarang);
+      return;
+    }
     final ios = !kIsWeb && Platform.isIOS;
     final android = !kIsWeb && Platform.isAndroid;
     final bisaPasang = android && rilis.urlApk != null;
@@ -388,10 +542,14 @@ class Pembaruan {
   /// Unduh APK dengan penanda kemajuan, lalu buka pemasang
   /// Android. Android meminta izin "pasang aplikasi dari
   /// sumber ini" sekali untuk MySchool.
-  static Future<void> _unduhDanPasang(
+  /// Mengembalikan pesan galat, atau null bila pemasang
+  /// Android berhasil dibuka. Pada pembaruan wajib galat
+  /// ditampilkan di modal wajib (bukan dialog terpisah).
+  static Future<String?> _unduhDanPasang(
     BuildContext context,
-    RilisTerbaru rilis,
-  ) async {
+    RilisTerbaru rilis, {
+    bool wajib = false,
+  }) async {
     final kemajuan = ValueNotifier<double?>(null);
     var dialogTerbuka = true;
     // Dialog kemajuan tidak menunggu di sini: unduhan berjalan
@@ -400,7 +558,9 @@ class Pembaruan {
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => PopScope(
+          canPop: false,
+          child: AlertDialog(
           title: Text('Mengunduh v${rilis.versi}'),
           content: ValueListenableBuilder<double?>(
             valueListenable: kemajuan,
@@ -418,6 +578,7 @@ class Pembaruan {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ).whenComplete(() => dialogTerbuka = false),
@@ -438,34 +599,34 @@ class Pembaruan {
       Navigator.of(context, rootNavigator: true).pop();
     }
     kemajuan.dispose();
-    if (!context.mounted) return;
+    if (!context.mounted) return galat;
 
     if (galat != null || berkas == null) {
-      await _dialogPesan(
-        context,
-        'Unduhan Gagal',
-        galat ?? 'Unduhan gagal. Coba lagi nanti.',
-      );
-      return;
+      final pesan = galat ?? 'Unduhan gagal. Coba lagi nanti.';
+      if (!wajib) {
+        await _dialogPesan(context, 'Unduhan Gagal', pesan);
+      }
+      return pesan;
     }
 
     final hasil = await OpenFilex.open(
       berkas.path,
       type: 'application/vnd.android.package-archive',
     );
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     if (hasil.type != ResultType.done) {
-      await _dialogPesan(
-        context,
-        'Pemasang Tidak Terbuka',
-        'APK sudah terunduh, tetapi pemasang Android tidak '
-            'terbuka (${hasil.message}). Bila Android meminta '
-            'izin memasang dari MySchool, izinkan dulu di '
-            'Pengaturan, lalu tekan Periksa Pembaruan lagi. '
-            'Bila pemasang menolak karena tanda tangan berbeda, '
-            'hubungi operator sekolah.',
-      );
+      final pesan = 'APK sudah terunduh, tetapi pemasang Android '
+          'tidak terbuka (${hasil.message}). Bila Android '
+          'meminta izin memasang dari MySchool, izinkan dulu '
+          'di Pengaturan, lalu coba lagi. Bila pemasang '
+          'menolak karena tanda tangan berbeda, hubungi '
+          'operator sekolah.';
+      if (!wajib) {
+        await _dialogPesan(context, 'Pemasang Tidak Terbuka', pesan);
+      }
+      return pesan;
     }
+    return null;
   }
 
   static Future<File> _unduhApk(

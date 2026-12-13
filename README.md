@@ -132,14 +132,29 @@ asli yang sudah ada sidik jari/wajah dan PIN/pola:
 
 Aplikasi memeriksa rilis terbaru repo publik
 `masozin/myschool-mobile` di GitHub: otomatis diam-diam sekali
-per sesi saat Beranda dibuka, dan manual lewat kartu
-**Pembaruan Aplikasi** di Beranda. Bila tag rilis lebih baru
-dari versi terpasang, dialog menampilkan versi + catatan
-rilis; **Unduh & Pasang** mengunduh aset `.apk` rilis itu
-dengan penanda kemajuan lalu membuka pemasang Android.
-Android meminta izin "pasang aplikasi dari sumber ini" sekali
-untuk MySchool. Di iOS tombolnya membuka halaman rilis (APK
-tidak bisa dipasang di iOS).
+per sesi saat Beranda dibuka, dan manual lewat bagian
+**Pembaruan Aplikasi** di layar Keamanan. Bila tag rilis lebih
+baru dari versi terpasang, kartu pembaruan muncul di Beranda;
+ketuk kartu untuk dialog versi + catatan rilis, lalu
+**Unduh & Pasang** mengunduh aset `.apk` rilis itu dengan
+penanda kemajuan dan membuka pemasang Android. Android
+meminta izin "pasang aplikasi dari sumber ini" sekali untuk
+MySchool. Di iOS tombolnya membuka halaman rilis (APK tidak
+bisa dipasang di iOS).
+
+### Pembaruan wajib
+
+Untuk memaksa semua guru memperbarui, tulis penanda
+**[WAJIB]** di mana saja dalam catatan rilis GitHub (huruf
+besar/kecil tidak masalah). Aplikasi versi lama yang
+menemukan rilis itu menampilkan modal pembaruan yang tidak
+bisa ditutup — tanpa tombol Nanti — dan aplikasi tidak bisa
+digunakan sebelum diperbarui. Unduhan/pemasangan yang gagal
+atau dibatalkan mengembalikan modal itu dengan tombol
+**Coba Lagi**, dan ada tombol **Buka Halaman Rilis** sebagai
+jalan cadangan. Penanda [WAJIB] sendiri tidak ditampilkan ke
+guru. Rilis tanpa penanda berperilaku biasa (kartu di
+Beranda saja), dan saat offline aplikasi tetap bisa dipakai.
 
 ### Penomoran versi
 
@@ -169,9 +184,11 @@ flutter build apk --release
    unggah berkas APK sebagai aset, lalu **Publish release**.
    Satu rilis cukup satu berkas `.apk` (aplikasi mengambil
    aset `.apk` pertama).
-5. Uji: pasang versi lama di HP, buka Beranda — dialog
-   pembaruan harus muncul; atau ketuk kartu **Pembaruan
-   Aplikasi**.
+5. Uji: pasang versi lama di HP, buka Beranda — kartu
+   pembaruan harus muncul; ketuk kartu untuk dialognya.
+   Untuk menguji pembaruan wajib, tambahkan [WAJIB] ke
+   catatan rilis lalu buka aplikasi versi lama — modal
+   terkunci harus tampil.
 
 ### Tanda tangan APK (penting)
 
