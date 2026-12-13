@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Kunci aplikasi: sidik jari/wajah/PIN perangkat (local_auth). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Pembaruan dari GitHub Releases: membuka pemasang APK.
+         Android tetap meminta izin "pasang dari sumber ini"
+         sekali untuk MySchool. FileProvider disediakan
+         open_filex. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="MySchool"
         android:name="${applicationName}"

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../layanan/pembaruan.dart';
 import '../layanan/sesi.dart';
 import '../konfigurasi.dart';
 import '../model/info.dart';
@@ -32,7 +33,11 @@ class _BerandaScreenState extends State<BerandaScreen> {
   void initState() {
     super.initState();
     _muat();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _tawarkanKunci());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _tawarkanKunci();
+      // Pembaruan GitHub Releases: diam-diam, sekali per sesi.
+      if (mounted) await Pembaruan.periksa(context, otomatis: true);
+    });
   }
 
   /// Sesudah login baru: tawarkan kunci sidik jari/PIN sekali
@@ -298,6 +303,58 @@ class _BerandaScreenState extends State<BerandaScreen> {
                                 : 'Kunci aplikasi dengan sidik jari/PIN',
                             style: tema.textTheme.bodySmall?.copyWith(
                               color: tema.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      color: tema.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // ── Pembaruan aplikasi (GitHub Releases) ──────
+              KartuModern(
+                onTap: () => Pembaruan.periksa(context),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.system_update,
+                        size: 24,
+                        color: Colors.blue.shade700,
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Pembaruan Aplikasi',
+                            style: tema.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          FutureBuilder<String>(
+                            future: Pembaruan.versiTerpasang(),
+                            builder: (_, cuplikan) => Text(
+                              cuplikan.hasData
+                                  ? 'Versi ${cuplikan.data} — ketuk untuk '
+                                      'memeriksa pembaruan'
+                                  : 'Ketuk untuk memeriksa pembaruan',
+                              style: tema.textTheme.bodySmall?.copyWith(
+                                color: tema.colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],

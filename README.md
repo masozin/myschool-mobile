@@ -127,3 +127,81 @@ asli yang sudah ada sidik jari/wajah dan PIN/pola:
    kunci mati; masuk lagi, tawaran kunci muncul sekali lagi.
 6. Bila ada HP tanpa PIN/pola/biometrik: kartu Keamanan
    menampilkan penjelasan dan saklar tidak bisa diaktifkan.
+
+## Pembaruan Aplikasi (GitHub Releases)
+
+Aplikasi memeriksa rilis terbaru repo publik
+`masozin/myschool-mobile` di GitHub: otomatis diam-diam sekali
+per sesi saat Beranda dibuka, dan manual lewat kartu
+**Pembaruan Aplikasi** di Beranda. Bila tag rilis lebih baru
+dari versi terpasang, dialog menampilkan versi + catatan
+rilis; **Unduh & Pasang** mengunduh aset `.apk` rilis itu
+dengan penanda kemajuan lalu membuka pemasang Android.
+Android meminta izin "pasang aplikasi dari sumber ini" sekali
+untuk MySchool. Di iOS tombolnya membuka halaman rilis (APK
+tidak bisa dipasang di iOS).
+
+### Penomoran versi
+
+- `version` di `pubspec.yaml` berbentuk `X.Y.Z+build`,
+  mis. `1.1.0+2`. Tag GitHub Release-nya `vX.Y.Z` (`v1.1.0`),
+  tanpa nomor build.
+- Setiap rilis: naikkan `X.Y.Z` (perbaikan kecil = Z,
+  fitur baru = Y, perubahan besar = X) **dan** nomor build
+  selalu naik. Aplikasi membandingkan `X.Y.Z` tag dengan
+  versi terpasang; nomor build menentukan Android menerima
+  APK sebagai pembaruan (build lebih kecil/sama ditolak).
+
+### Cara menerbitkan rilis (PowerShell, satu perintah per baris)
+
+1. Naikkan `version` di `pubspec.yaml`, commit, push.
+2. Bangun APK release:
+
+flutter pub get
+flutter build apk --release
+
+3. APK hasilnya di
+   `build\app\outputs\flutter-apk\app-release.apk`.
+   Ganti namanya menjadi mis. `myschool-1.1.0.apk` agar jelas.
+4. Di GitHub repo `myschool-mobile`: **Releases → Draft a new
+   release**, tag `v1.1.0` (sesuai pubspec), judul mis.
+   "MySchool 1.1.0", isi catatan rilis singkat untuk guru,
+   unggah berkas APK sebagai aset, lalu **Publish release**.
+   Satu rilis cukup satu berkas `.apk` (aplikasi mengambil
+   aset `.apk` pertama).
+5. Uji: pasang versi lama di HP, buka Beranda — dialog
+   pembaruan harus muncul; atau ketuk kartu **Pembaruan
+   Aplikasi**.
+
+### Tanda tangan APK (penting)
+
+Android hanya menerima pembaruan yang **ditandatangani kunci
+yang sama** dengan aplikasi terpasang. Saat ini build release
+masih memakai kunci debug bawaan Flutter (lihat
+`android/app/build.gradle.kts`): APK debug dan APK release
+berkunci debug bisa saling menimpa di HP yang sama, tetapi
+kunci debug tiap komputer berbeda — APK rilis dari komputer
+lain akan ditolak menimpa yang terpasang.
+
+Sebelum rilis pertama disebar ke guru, buat keystore rilis
+sendiri **sekali**, simpan berkas + kata sandinya di tempat
+aman di luar repo (hilang = tidak bisa lagi menerbitkan
+pembaruan yang menimpa aplikasi guru; mereka harus pasang
+ulang dari nol):
+
+keytool -genkey -v -keystore myschool-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias myschool
+
+Lalu buat `android/key.properties` (sudah masuk `.gitignore`,
+jangan pernah di-commit):
+
+storePassword=<kata sandi keystore>
+keyPassword=<kata sandi kunci>
+keyAlias=myschool
+storeFile=<jalur penuh ke myschool-release.jks>
+
+Build release otomatis memakai keystore itu bila
+`key.properties` ada, dan jatuh ke kunci debug bila tidak.
+Konsekuensinya: APK pertama berkunci rilis **tidak bisa
+menimpa** aplikasi berkunci debug yang sudah terpasang di HP
+guru — mereka memasang ulang sekali (data login perlu masuk
+lagi), sesudah itu semua pembaruan berikutnya mulus.
