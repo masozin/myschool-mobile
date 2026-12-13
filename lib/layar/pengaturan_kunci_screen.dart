@@ -6,8 +6,10 @@ import 'komponen.dart';
 
 /// Pengaturan kunci aplikasi: saklar sidik jari/wajah/PIN
 /// perangkat dan jeda penguncian. Mengubah saklar wajib
-/// autentikasi perangkat; bila perangkat belum mendukung,
-/// penjelasannya ditampilkan dan saklar tetap mati.
+/// autentikasi perangkat — itulah bukti dukungannya, saklar
+/// tidak pernah terkunci oleh pemeriksaan pendahuluan. Pesan
+/// perangkat tidak bisa hanya tampil bila terbukti tidak ada
+/// kredensial/biometrik.
 class PengaturanKunciScreen extends StatefulWidget {
   const PengaturanKunciScreen({super.key});
 
@@ -18,7 +20,7 @@ class PengaturanKunciScreen extends StatefulWidget {
 
 class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
   bool _memproses = false;
-  bool? _mendukung;
+  bool _terbuktiTidakTersedia = false;
 
   @override
   void initState() {
@@ -27,9 +29,10 @@ class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
   }
 
   Future<void> _periksaDukungan() async {
-    final mendukung = await context.read<Sesi>().perangkatMendukungKunci();
+    final tidakTersedia =
+        await context.read<Sesi>().kunciTerbuktiTidakTersedia();
     if (!mounted) return;
-    setState(() => _mendukung = mendukung);
+    setState(() => _terbuktiTidakTersedia = tidakTersedia);
   }
 
   Future<void> _ubahSaklar(bool aktif) async {
@@ -60,7 +63,6 @@ class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
   Widget build(BuildContext context) {
     final sesi = context.watch<Sesi>();
     final tema = Theme.of(context);
-    final mendukung = _mendukung;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Keamanan')),
@@ -113,7 +115,7 @@ class _PengaturanKunciScreenState extends State<PengaturanKunciScreen> {
                     ),
                   ],
                 ),
-                if (mendukung == false) ...[
+                if (_terbuktiTidakTersedia) ...[
                   const SizedBox(height: 14),
                   Container(
                     width: double.infinity,

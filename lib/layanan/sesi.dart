@@ -51,14 +51,55 @@ class Sesi extends ChangeNotifier {
   DateTime? _terakhirDibukaPada;
   bool _sedangAutentikasi = false;
 
-  /// Perangkat punya kunci layar/biometrik terdaftar yang bisa
-  /// dipakai membuka kunci (sidik jari, wajah, atau PIN/pola).
-  Future<bool> perangkatMendukungKunci() async {
+  /// Hasil tiga pemeriksaan local_auth, masing-masing dijaga
+  /// sendiri agar satu yang gagal tidak menelan yang lain:
+  /// isDeviceSupported (ada autentikasi perangkat apa pun),
+  /// canCheckBiometrics (perangkat keras biometrik ada), dan
+  /// getAvailableBiometrics (biometrik yang terdaftar).
+  /// Nilai null = pemeriksaan itu sendiri galat/tidak menjawab.
+  Future<({bool? perangkat, bool? perangkatKeras, bool? terdaftar})>
+      _periksaDukunganKunci() async {
+    bool? perangkat;
+    bool? perangkatKeras;
+    bool? terdaftar;
     try {
-      return await _autentikasiLokal.isDeviceSupported();
-    } catch (_) {
-      return false;
-    }
+      perangkat = await _autentikasiLokal.isDeviceSupported();
+    } catch (_) {}
+    try {
+      perangkatKeras = await _autentikasiLokal.canCheckBiometrics;
+    } catch (_) {}
+    try {
+      terdaftar =
+          (await _autentikasiLokal.getAvailableBiometrics()).isNotEmpty;
+    } catch (_) {}
+    return (
+      perangkat: perangkat,
+      perangkatKeras: perangkatKeras,
+      terdaftar: terdaftar,
+    );
+  }
+
+  /// Perangkat mungkin bisa memakai kunci aplikasi. Cukup satu
+  /// pemeriksaan berkata ya — kejadian 2026-12-13 HP berpola +
+  /// sidik jari dinyatakan tidak mendukung karena hanya
+  /// isDeviceSupported yang dipercaya. Bukti sebenarnya adalah
+  /// autentikasi saat mengaktifkan, bukan pemeriksaan ini.
+  Future<bool> perangkatMendukungKunci() async {
+    final hasil = await _periksaDukunganKunci();
+    return hasil.perangkat == true ||
+        hasil.perangkatKeras == true ||
+        hasil.terdaftar == true;
+  }
+
+  /// True hanya bila ketiga pemeriksaan menjawab dan semuanya
+  /// berkata tidak ada kredensial/biometrik. Satu boolean yang
+  /// meragukan (atau pemeriksaan yang galat) tidak cukup untuk
+  /// menyatakan perangkat tidak bisa memakai kunci.
+  Future<bool> kunciTerbuktiTidakTersedia() async {
+    final hasil = await _periksaDukunganKunci();
+    return hasil.perangkat == false &&
+        hasil.perangkatKeras == false &&
+        hasil.terdaftar == false;
   }
 
   /// Minta autentikasi perangkat. Mengembalikan null bila
@@ -81,6 +122,7 @@ class Sesi extends ChangeNotifier {
             'lalu coba lagi dengan PIN/pola perangkat.';
       }
       if (e.code == LocalAuthExceptionCode.noBiometricHardware ||
+          e.code == LocalAuthExceptionCode.noBiometricsEnrolled ||
           e.code == LocalAuthExceptionCode.noCredentialsSet) {
         return 'Perangkat belum punya sidik jari/wajah atau PIN/pola '
             'kunci layar. Atur dulu di Pengaturan HP.';
@@ -111,11 +153,10 @@ class Sesi extends ChangeNotifier {
   /// perangkat dulu agar orang lain tidak mengubah pengaturan.
   /// Null = tersimpan, selain itu pesan galat.
   Future<String?> aturKunciAktif(bool aktif) async {
-    if (aktif && !await perangkatMendukungKunci()) {
-      return 'Perangkat ini belum mendukung kunci aplikasi: belum ada '
-          'sidik jari/wajah terdaftar maupun PIN/pola kunci layar. '
-          'Atur dulu di Pengaturan HP, lalu coba lagi.';
-    }
+    // Tanpa gerbang pemeriksaan dukungan: autentikasi perangkat
+    // di bawah ini bukti sebenarnya. Prompt berhasil = kunci
+    // aktif; perangkat sungguh tanpa kredensial menjawab galat
+    // noCredentialsSet/noBiometricsEnrolled yang pesannya jelas.
     final galat = await _autentikasi(
       aktif
           ? 'Konfirmasi untuk mengaktifkan kunci aplikasi MySchool'
